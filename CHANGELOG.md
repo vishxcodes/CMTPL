@@ -8,5 +8,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Phase 1: Pydantic schemas (`src/brasswork/models.py`), line-by-line JSONL ingestion & validation with `rejected.csv` output (`src/brasswork/ingest.py`), and unit/dataset tests (`tests/test_ingest.py`).
 - Initial project scaffolding (`pyproject.toml`, `.gitignore`, `.env.example`, `src/brasswork/` entry-point stubs, `tests/test_smoke.py`).
 - Implementation roadmap in `ROADMAP.md` based on full inspection of `data/`.
