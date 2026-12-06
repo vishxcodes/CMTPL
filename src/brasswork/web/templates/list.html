@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Applications Queue — Brasswork Makerspace{% endblock %}
+
+{% block content %}
+{% if not store.ready %}
+<section class="card alert-warning">
+  <h2>Pipeline Output Not Found</h2>
+  <p>{{ store.missing_message }}</p>
+</section>
+{% else %}
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Current Applications</div>
+    <div class="kpi-value">{{ counts.total }}</div>
+    <div class="kpi-sub">{{ store.superseded_count }} superseded · {{ store.rejected_count }} rejected</div>
+  </div>
+  <div class="kpi-card kpi-warn">
+    <div class="kpi-label">Needs Review</div>
+    <div class="kpi-value">{{ counts.needs_review }}</div>
+    <div class="kpi-sub">Flagged by rules/guards</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Undecided</div>
+    <div class="kpi-value">{{ counts.undecided }}</div>
+    <div class="kpi-sub">Awaiting staff decision</div>
+  </div>
+  <div class="kpi-card kpi-pass">
+    <div class="kpi-label">Book Induction</div>
+    <div class="kpi-value">{{ counts.book_induction }}</div>
+    <div class="kpi-sub">Staff decided</div>
+  </div>
+  <div class="kpi-card kpi-info">
+    <div class="kpi-label">Ask More Info</div>
+    <div class="kpi-value">{{ counts.ask_more_info }}</div>
+    <div class="kpi-sub">Staff decided</div>
+  </div>
+  <div class="kpi-card kpi-fail">
+    <div class="kpi-label">Declined</div>
+    <div class="kpi-value">{{ counts.decline }}</div>
+    <div class="kpi-sub">Staff decided</div>
+  </div>
+</section>
+
+<section class="card">
+  <form method="get" action="/" class="filter-form">
+    <div class="filter-row">
+      <label>
+        <span>Search</span>
+        <input type="text" name="q" value="{{ filters.q }}" placeholder="ID, name, email, project...">
+      </label>
+      <label>
+        <span>Decision Status</span>
+        <select name="status">
+          <option value="all" {% if filters.status == "all" %}selected{% endif %}>All</option>
+          <option value="undecided" {% if filters.status == "undecided" %}selected{% endif %}>Undecided</option>
+          <option value="decided" {% if filters.status == "decided" %}selected{% endif %}>Decided (any)</option>
+          <option value="book_induction" {% if filters.status == "book_induction" %}selected{% endif %}>Book an induction</option>
+          <option value="ask_more_info" {% if filters.status == "ask_more_info" %}selected{% endif %}>Ask for more information</option>
+          <option value="decline" {% if filters.status == "decline" %}selected{% endif %}>Declined</option>
+        </select>
+      </label>
+      <label>
+        <span>Needs Review</span>
+        <select name="needs_review">
+          <option value="all" {% if filters.needs_review == "all" %}selected{% endif %}>All</option>
+          <option value="true" {% if filters.needs_review == "true" %}selected{% endif %}>Yes (flagged)</option>
+          <option value="false" {% if filters.needs_review == "false" %}selected{% endif %}>No</option>
+        </select>
+      </label>
+      <label>
+        <span>Requested Area</span>
+        <select name="area">
+          <option value="all" {% if filters.area == "all" %}selected{% endif %}>All areas</option>
+          {% for aid in all_areas %}
+          <option value="{{ aid }}" {% if filters.area == aid %}selected{% endif %}>{{ aid }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>Draft Tag</span>
+        <select name="tag">
+          <option value="all" {% if filters.tag == "all" %}selected{% endif %}>All tags</option>
+          {% for t in allowed_tags %}
+          <option value="{{ t }}" {% if filters.tag == t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>Rule Checks</span>
+        <select name="rule_status">
+          <option value="all" {% if filters.rule_status == "all" %}selected{% endif %}>All</option>
+          <option value="issues" {% if filters.rule_status == "issues" %}selected{% endif %}>Has rule fail/unclear</option>
+          <option value="induction_needed" {% if filters.rule_status == "induction_needed" %}selected{% endif %}>Needs induction only</option>
+          <option value="all_pass" {% if filters.rule_status == "all_pass" %}selected{% endif %}>All checks pass</option>
+        </select>
+      </label>
+      <label>
+        <span>Channel</span>
+        <select name="channel">
+          <option value="all" {% if filters.channel == "all" %}selected{% endif %}>All</option>
+          <option value="web" {% if filters.channel == "web" %}selected{% endif %}>web</option>
+          <option value="paper" {% if filters.channel == "paper" %}selected{% endif %}>paper</option>
+        </select>
+      </label>
+    </div>
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-primary">Apply Filters</button>
+      <a href="/" class="btn btn-secondary">Reset</a>
+      <span class="result-count">Showing {{ rows | length }} of {{ counts.total }} applications</span>
+    </div>
+  </form>
+</section>
+
+<section class="card table-card">
+  {% if not rows %}
+  <p class="empty-state">No applications match the active filters.</p>
+  {% else %}
+  <table class="app-table">
+    <thead>
+      <tr>
+        <th>Application</th>
+        <th>Applicant</th>
+        <th>Areas</th>
+        <th>Rule Checks</th>
+        <th>Draft Notes &amp; Tags</th>
+        <th>Staff Decision</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item, dec in rows %}
+      <tr>
+        <td>
+          <a href="/applications/{{ item.application_id }}" class="mono app-link">{{ item.application_id }}</a>
+          <div class="muted small">{{ item.application.channel if item.application else "—" }}</div>
+        </td>
+        <td>
+          <div><strong>{{ item.application.applicant.name if item.application else "Unknown" }}</strong></div>
+          <div class="muted small">{{ item.application.applicant.email or item.application.applicant.phone if item.application else "" }}</div>
+        </td>
+        <td>
+          {% if item.application %}
+            {% for aid in item.application.requested_areas %}
+              <span class="pill pill-neutral">{{ aid }}</span>
+            {% endfor %}
+          {% endif %}
+        </td>
+        <td>
+          {% if item.rule_summary_status == "issues" %}
+            <span class="pill pill-fail">Rule Issue / Unclear</span>
+          {% elif item.rule_summary_status == "induction_needed" %}
+            <span class="pill pill-info">Needs Induction</span>
+          {% else %}
+            <span class="pill pill-pass">All Pass</span>
+          {% endif %}
+        </td>
+        <td>
+          <div class="draft-mini">
+            {% if item.draft.needs_review %}
+              <span class="pill pill-warn">Needs Review</span>
+            {% endif %}
+            {% for t in item.draft.tags %}
+              <span class="pill pill-tag">{{ t }}</span>
+            {% endfor %}
+          </div>
+          <div class="small muted summary-clip">{{ item.draft.summary }}</div>
+        </td>
+        <td>
+          {% if dec %}
+            <span class="pill pill-decision-{{ dec.decision }}">{{ decision_labels[dec.decision] }}</span>
+            <div class="muted small">{{ dec.updated_at }}</div>
+          {% else %}
+            <span class="pill pill-undecided">Undecided</span>
+          {% endif %}
+        </td>
+        <td class="right">
+          <a href="/applications/{{ item.application_id }}" class="btn btn-small">Review &rarr;</a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

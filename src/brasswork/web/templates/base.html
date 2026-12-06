@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Brasswork Makerspace — Staff Review{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <a href="/" class="brand-title">Brasswork Makerspace</a>
+        <span class="brand-subtitle">Staff Application Review · AI drafts, a person decides</span>
+      </div>
+      <div class="topbar-actions">
+        <a href="/export/decisions.csv" class="btn btn-primary">Export decisions.csv</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

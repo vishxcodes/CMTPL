@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Phase 7: Single-command FastAPI staff review web app (`src/brasswork/web/app.py`, Jinja2 templates, local CSS), SQLite decision & change-history store with `decisions.csv` export (`src/brasswork/web/db.py`), and integration tests (`tests/test_web_app.py`).
 - Phase 6: Evaluation script (`src/brasswork/eval.py`), tests (`tests/test_eval.py`), and generated live Gemini evaluation report (`output/eval.md`), plus wider 429 retry backoff and refined tagging instructions in `src/brasswork/drafter/llm.py`.
 - Phase 5: OpenAI-compatible LLM configuration loader (`src/brasswork/config.py`) and PII-minimized, injection-hardened LLM drafter (`src/brasswork/drafter/llm.py`) wired into `src/brasswork/cli.py`, plus mocked unit tests (`tests/test_drafter_llm.py`).
 
