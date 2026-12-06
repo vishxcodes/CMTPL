@@ -7,8 +7,10 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from brasswork.config import load_llm_config
 from brasswork.dedupe import deduplicate_applications, write_superseded_csv
 from brasswork.drafter.base import write_drafts_jsonl
+from brasswork.drafter.llm import draft_applications_llm
 from brasswork.drafter.offline import draft_applications_offline
 from brasswork.ingest import ingest_applications, load_areas, write_rejected_csv
 from brasswork.rules import evaluate_rules, write_rule_checks_csv
@@ -58,9 +60,8 @@ def run_pipeline(input_dir: Path, output_dir: Path, offline: bool = False) -> di
     if offline:
         draft_records = draft_applications_offline(current_records, areas_file, rule_check_rows)
     else:
-        raise NotImplementedError(
-            "LLM drafting mode will be wired in Phase 5; pass --offline for offline mode."
-        )
+        config = load_llm_config()
+        draft_records = draft_applications_llm(current_records, areas_file, rule_check_rows, config)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     write_rejected_csv(rejected_rows, output_dir / "rejected.csv")
