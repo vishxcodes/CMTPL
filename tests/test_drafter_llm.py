@@ -135,8 +135,9 @@ def test_llm_drafter_excludes_pii_and_enforces_guardrails() -> None:
     assert any("prompt-injection" in r.lower() for r in draft.review_reasons)
 
 
-def test_llm_compatibility_retry_and_429_recovery() -> None:
+def test_llm_compatibility_retry_and_429_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
     """Endpoint rejecting response_format or returning 429 recovers cleanly."""
+    monkeypatch.setattr("brasswork.drafter.llm.time.sleep", lambda _s: None)
     calls = {"count": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
