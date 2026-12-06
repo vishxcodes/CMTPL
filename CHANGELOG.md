@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Phase 6: Evaluation script (`src/brasswork/eval.py`), tests (`tests/test_eval.py`), and generated live Gemini evaluation report (`output/eval.md`), plus wider 429 retry backoff and refined tagging instructions in `src/brasswork/drafter/llm.py`.
 - Phase 5: OpenAI-compatible LLM configuration loader (`src/brasswork/config.py`) and PII-minimized, injection-hardened LLM drafter (`src/brasswork/drafter/llm.py`) wired into `src/brasswork/cli.py`, plus mocked unit tests (`tests/test_drafter_llm.py`).
 
 ## [0.1.0] - 2026-12-06
