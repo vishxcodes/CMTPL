@@ -171,11 +171,33 @@ def _parse_model_payload(
 
 def _sleep_with_stop(delay: float, stop_event: threading.Event | None) -> None:
     """Sleep for delay seconds unless stop_event is signalled."""
+    if delay <= 0:
+        return
     if stop_event is not None:
         if stop_event.wait(delay):
             raise InterruptedError("LLM drafting cancelled")
     else:
         time.sleep(delay)
+
+
+class _CooldownGate:
+    """Shared rate-limit cooldown so worker threads pause together on HTTP 429."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._until = 0.0
+
+    def trigger(self, delay: float) -> None:
+        with self._lock:
+            target = time.monotonic() + delay
+            if target > self._until:
+                self._until = target
+
+    def wait_if_needed(self, stop_event: threading.Event | None) -> None:
+        with self._lock:
+            remaining = self._until - time.monotonic()
+        if remaining > 0:
+            _sleep_with_stop(remaining, stop_event)
 
 
 def _call_chat_completions(
@@ -185,6 +207,7 @@ def _call_chat_completions(
     max_retries: int = 4,
     base_backoff: float = 2.0,
     stop_event: threading.Event | None = None,
+    cooldown_gate: _CooldownGate | None = None,
 ) -> dict[str, Any]:
     """Call an OpenAI-compatible /chat/completions endpoint with retries and compatibility fallbacks."""
     headers = {"Content-Type": "application/json"}
@@ -206,6 +229,8 @@ def _call_chat_completions(
     for attempt in range(max_retries + 1):
         if stop_event is not None and stop_event.is_set():
             raise InterruptedError("LLM drafting cancelled")
+        if cooldown_gate is not None:
+            cooldown_gate.wait_if_needed(stop_event)
         try:
             response = client.post(config.chat_completions_url, headers=headers, json=body)
         except httpx.HTTPError as exc:
@@ -239,6 +264,8 @@ def _call_chat_completions(
                         delay = max(delay, min(float(retry_after), 60.0))
                     except ValueError:
                         pass
+                if response.status_code == 429 and cooldown_gate is not None:
+                    cooldown_gate.trigger(delay)
                 _sleep_with_stop(delay, stop_event)
                 continue
             raise last_error
@@ -264,6 +291,7 @@ def draft_text_llm(
     project_idea: str,
     config: LLMConfig,
     client: httpx.Client | None = None,
+    stop_event: threading.Event | None = None,
 ) -> DraftRecord:
     """Draft tags and needs_review for a short text sample using an LLM."""
     fields = {"experience": experience, "project_idea": project_idea}
@@ -272,9 +300,11 @@ def draft_text_llm(
     owns_client = client is None
     http_client = client or httpx.Client(timeout=45.0)
     try:
-        raw_json = _call_chat_completions(config, prompt, http_client)
+        raw_json = _call_chat_completions(config, prompt, http_client, stop_event=stop_event)
         raw_draft = _parse_model_payload(sample_id, raw_json, config.model)
         return sanitize_draft(raw_draft, fields=fields, rule_checks=None)
+    except (InterruptedError, KeyboardInterrupt):
+        raise
     except Exception as exc:
         fallback = draft_text_offline(sample_id, experience, project_idea)
         reasons = list(dict.fromkeys([*fallback.review_reasons, f"LLM fallback used: {exc}"]))
@@ -298,6 +328,7 @@ def draft_application_llm(
     config: LLMConfig,
     client: httpx.Client | None = None,
     stop_event: threading.Event | None = None,
+    cooldown_gate: _CooldownGate | None = None,
 ) -> DraftRecord:
     """Draft a note for one current application via OpenAI-compatible API with safe fallback."""
     fields = {
@@ -310,10 +341,16 @@ def draft_application_llm(
     owns_client = client is None
     http_client = client or httpx.Client(timeout=45.0)
     try:
-        raw_json = _call_chat_completions(config, prompt, http_client, stop_event=stop_event)
+        raw_json = _call_chat_completions(
+            config,
+            prompt,
+            http_client,
+            stop_event=stop_event,
+            cooldown_gate=cooldown_gate,
+        )
         raw_draft = _parse_model_payload(record.application_id, raw_json, config.model)
         return sanitize_draft(raw_draft, fields=fields, rule_checks=rule_checks)
-    except InterruptedError:
+    except (InterruptedError, KeyboardInterrupt):
         raise
     except Exception as exc:
         fallback = draft_application_offline(record, areas_by_id, rule_checks)
@@ -353,6 +390,7 @@ def draft_applications_llm(
     owns_client = client is None
     http_client = client or httpx.Client(timeout=45.0)
     stop_event = threading.Event()
+    cooldown_gate = _CooldownGate()
     try:
         if concurrency <= 1 or total <= 1 or client is not None:
             results: list[DraftRecord] = []
@@ -364,6 +402,7 @@ def draft_applications_llm(
                     config,
                     client=http_client,
                     stop_event=stop_event,
+                    cooldown_gate=cooldown_gate,
                 )
                 results.append(draft)
                 if progress_callback is not None:
@@ -378,6 +417,7 @@ def draft_applications_llm(
                 config,
                 client=http_client,
                 stop_event=stop_event,
+                cooldown_gate=cooldown_gate,
             )
 
         ordered_results: list[DraftRecord | None] = [None] * total

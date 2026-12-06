@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0] - 2026-12-06
 
 ### Added
-- Live progress reporting (`stderr`) and fast `Ctrl+C` (`KeyboardInterrupt`) cancellation for batch LLM drafting (`src/brasswork/drafter/llm.py`, `src/brasswork/cli.py`).
+- Live progress reporting (`stderr`), shared 429 cooldown coordination, and fast `Ctrl+C` (`KeyboardInterrupt`) cancellation across batch LLM drafting and evaluation (`src/brasswork/drafter/llm.py`, `src/brasswork/cli.py`, `src/brasswork/eval.py`).
 - Phase 8: Live LLM pipeline outputs in `output/` (`rejected.csv`, `superseded.csv`, `rule_checks.csv`, `drafts.jsonl`) alongside `output/eval.md`, plus complete `README.md`, `DESIGN.md`, and `AI_LOG.md`.
 - Phase 7: Single-command FastAPI staff review web app (`src/brasswork/web/app.py`, Jinja2 templates, local CSS), SQLite decision & change-history store with `decisions.csv` export (`src/brasswork/web/db.py`), and integration tests (`tests/test_web_app.py`).
 - Phase 6: Evaluation script (`src/brasswork/eval.py`), tests (`tests/test_eval.py`), and live Gemini evaluation report (`output/eval.md`), plus wider 429 retry backoff and refined tagging instructions in `src/brasswork/drafter/llm.py`.
