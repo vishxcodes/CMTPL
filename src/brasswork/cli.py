@@ -13,6 +13,7 @@ from brasswork.drafter.base import write_drafts_jsonl
 from brasswork.drafter.llm import draft_applications_llm
 from brasswork.drafter.offline import draft_applications_offline
 from brasswork.ingest import ingest_applications, load_areas, write_rejected_csv
+from brasswork.models import DraftRecord
 from brasswork.rules import evaluate_rules, write_rule_checks_csv
 
 
@@ -61,7 +62,34 @@ def run_pipeline(input_dir: Path, output_dir: Path, offline: bool = False) -> di
         draft_records = draft_applications_offline(current_records, areas_file, rule_check_rows)
     else:
         config = load_llm_config()
-        draft_records = draft_applications_llm(current_records, areas_file, rule_check_rows, config)
+        print(
+            f"Loaded {len(current_records)} current applications "
+            f"({len(rejected_rows)} rejected, {len(superseded_rows)} superseded). "
+            f"Drafting via {config.model}...",
+            file=sys.stderr,
+            flush=True,
+        )
+        counts = {"llm": 0, "fallback": 0}
+
+        def _on_progress(done: int, total: int, draft: DraftRecord) -> None:
+            if draft.drafted_by == "llm":
+                counts["llm"] += 1
+            else:
+                counts["fallback"] += 1
+            if done == 1 or done == total or done % 10 == 0:
+                print(
+                    f"  [{done}/{total}] drafted (llm={counts['llm']}, fallback={counts['fallback']})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+        draft_records = draft_applications_llm(
+            current_records,
+            areas_file,
+            rule_check_rows,
+            config,
+            progress_callback=_on_progress,
+        )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     write_rejected_csv(rejected_rows, output_dir / "rejected.csv")
@@ -86,6 +114,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         stats = run_pipeline(args.input, args.output, offline=args.offline)
+    except KeyboardInterrupt:
+        print("\nInterrupted by user.", file=sys.stderr)
+        return 130
     except (FileNotFoundError, NotImplementedError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

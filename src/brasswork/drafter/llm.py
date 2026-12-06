@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any, Callable, Sequence
 
 import httpx
 
@@ -168,12 +169,22 @@ def _parse_model_payload(
     )
 
 
+def _sleep_with_stop(delay: float, stop_event: threading.Event | None) -> None:
+    """Sleep for delay seconds unless stop_event is signalled."""
+    if stop_event is not None:
+        if stop_event.wait(delay):
+            raise InterruptedError("LLM drafting cancelled")
+    else:
+        time.sleep(delay)
+
+
 def _call_chat_completions(
     config: LLMConfig,
     user_prompt: str,
     client: httpx.Client,
     max_retries: int = 4,
     base_backoff: float = 2.0,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     """Call an OpenAI-compatible /chat/completions endpoint with retries and compatibility fallbacks."""
     headers = {"Content-Type": "application/json"}
@@ -193,12 +204,14 @@ def _call_chat_completions(
 
     last_error: Exception | None = None
     for attempt in range(max_retries + 1):
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError("LLM drafting cancelled")
         try:
             response = client.post(config.chat_completions_url, headers=headers, json=body)
         except httpx.HTTPError as exc:
             last_error = exc
             if attempt < max_retries:
-                time.sleep(base_backoff * (2**attempt))
+                _sleep_with_stop(base_backoff * (2**attempt), stop_event)
                 continue
             raise RuntimeError(f"LLM HTTP transport error: {exc}") from exc
 
@@ -226,7 +239,7 @@ def _call_chat_completions(
                         delay = max(delay, min(float(retry_after), 60.0))
                     except ValueError:
                         pass
-                time.sleep(delay)
+                _sleep_with_stop(delay, stop_event)
                 continue
             raise last_error
 
@@ -284,6 +297,7 @@ def draft_application_llm(
     rule_checks: Sequence[RuleCheckRow],
     config: LLMConfig,
     client: httpx.Client | None = None,
+    stop_event: threading.Event | None = None,
 ) -> DraftRecord:
     """Draft a note for one current application via OpenAI-compatible API with safe fallback."""
     fields = {
@@ -296,9 +310,11 @@ def draft_application_llm(
     owns_client = client is None
     http_client = client or httpx.Client(timeout=45.0)
     try:
-        raw_json = _call_chat_completions(config, prompt, http_client)
+        raw_json = _call_chat_completions(config, prompt, http_client, stop_event=stop_event)
         raw_draft = _parse_model_payload(record.application_id, raw_json, config.model)
         return sanitize_draft(raw_draft, fields=fields, rule_checks=rule_checks)
+    except InterruptedError:
+        raise
     except Exception as exc:
         fallback = draft_application_offline(record, areas_by_id, rule_checks)
         reasons = list(dict.fromkeys([*fallback.review_reasons, f"LLM fallback used: {exc}"]))
@@ -322,8 +338,13 @@ def draft_applications_llm(
     config: LLMConfig,
     client: httpx.Client | None = None,
     concurrency: int = 4,
+    progress_callback: Callable[[int, int, DraftRecord], None] | None = None,
 ) -> list[DraftRecord]:
     """Draft notes for all current applications using bounded concurrency."""
+    total = len(records)
+    if total == 0:
+        return []
+
     areas_by_id = {area.area_id: area for area in areas_file.areas}
     checks_by_app: dict[str, list[RuleCheckRow]] = {}
     for row in rule_checks:
@@ -331,18 +352,23 @@ def draft_applications_llm(
 
     owns_client = client is None
     http_client = client or httpx.Client(timeout=45.0)
+    stop_event = threading.Event()
     try:
-        if concurrency <= 1 or len(records) <= 1 or client is not None:
-            return [
-                draft_application_llm(
+        if concurrency <= 1 or total <= 1 or client is not None:
+            results: list[DraftRecord] = []
+            for idx, record in enumerate(records, start=1):
+                draft = draft_application_llm(
                     record,
                     areas_by_id,
                     checks_by_app.get(record.application_id, []),
                     config,
                     client=http_client,
+                    stop_event=stop_event,
                 )
-                for record in records
-            ]
+                results.append(draft)
+                if progress_callback is not None:
+                    progress_callback(idx, total, draft)
+            return results
 
         def _worker(rec: ApplicationRecord) -> DraftRecord:
             return draft_application_llm(
@@ -351,10 +377,28 @@ def draft_applications_llm(
                 checks_by_app.get(rec.application_id, []),
                 config,
                 client=http_client,
+                stop_event=stop_event,
             )
 
-        with ThreadPoolExecutor(max_workers=concurrency) as pool:
-            return list(pool.map(_worker, records))
+        ordered_results: list[DraftRecord | None] = [None] * total
+        pool = ThreadPoolExecutor(max_workers=concurrency)
+        try:
+            future_to_idx = {pool.submit(_worker, rec): idx for idx, rec in enumerate(records)}
+            done_count = 0
+            for future in as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                draft = future.result()
+                ordered_results[idx] = draft
+                done_count += 1
+                if progress_callback is not None:
+                    progress_callback(done_count, total, draft)
+            pool.shutdown(wait=True)
+        except KeyboardInterrupt:
+            stop_event.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+
+        return [item for item in ordered_results if item is not None]
     finally:
         if owns_client:
             http_client.close()
