@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from brasswork.config import LLMConfig, load_llm_config
-from brasswork.drafter.llm import draft_application_llm, draft_text_llm
+from brasswork.drafter.llm import draft_application_llm, draft_applications_llm, draft_text_llm
 from brasswork.ingest import load_areas
 from brasswork.models import ApplicationRecord
 from brasswork.rules import evaluate_rules
@@ -197,3 +197,65 @@ def test_llm_persistent_failure_falls_back_safely(monkeypatch: pytest.MonkeyPatc
     assert draft.tags == ["textiles"]
     assert draft.needs_review is True
     assert any("fallback" in r.lower() for r in draft.review_reasons)
+
+
+def test_draft_applications_llm_invokes_progress_callback_and_preserves_order() -> None:
+    """Batch LLM drafting reports progress and preserves input application order."""
+    areas = load_areas(DATA_DIR / "areas.json")
+    apps = [
+        ApplicationRecord.model_validate(
+            {
+                "line_number": i,
+                "application_id": f"APP-B{i}",
+                "submitted_at": "2026-11-12T07:35:00+05:30",
+                "channel": "web",
+                "applicant": {"name": "User", "email": "u@e.com", "date_of_birth": "1995-01-01"},
+                "requested_areas": ["WOOD"],
+                "availability": {"timezone": "Asia/Kolkata", "windows": [{"day": "Tue", "from": "18:00", "to": "20:00"}]},
+                "experience": "Carpentry.",
+                "project_idea": "Shelf.",
+            }
+        )
+        for i in (1, 2)
+    ]
+    checks = evaluate_rules(apps, areas)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "tags": ["woodworking"],
+                                    "summary": "Woodworking interest.",
+                                    "suggested_areas": [],
+                                    "evidence": [{"field": "experience", "quote": "Carpentry."}],
+                                    "questions_for_staff": [],
+                                    "needs_review": False,
+                                    "review_reasons": [],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    progress_events: list[tuple[int, int, str]] = []
+    config = LLMConfig(base_url="https://api.example.com/v1", model="test-model", api_key="k")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        drafts = draft_applications_llm(
+            apps,
+            areas,
+            checks,
+            config,
+            client=client,
+            progress_callback=lambda done, total, d: progress_events.append((done, total, d.application_id)),
+        )
+
+    assert [d.application_id for d in drafts] == ["APP-B1", "APP-B2"]
+    assert progress_events == [(1, 2, "APP-B1"), (2, 2, "APP-B2")]
+
