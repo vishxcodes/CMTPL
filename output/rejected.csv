@@ -1,0 +1,5 @@
+line_number,application_id,reason
+38,APP-99744,missing contact info (email and phone are both empty)
+70,APP-41327,duplicate application_id: APP-41327
+116,APP-99745,missing requested_areas (empty list)
+156,APP-40318,invalid JSON: Expecting property name enclosed in double quotes
