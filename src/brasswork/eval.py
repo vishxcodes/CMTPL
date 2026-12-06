@@ -33,6 +33,7 @@ class LabelledSample:
 
 
 DrafterFn = Callable[[LabelledSample], DraftRecord]
+EvalProgressFn = Callable[[int, int, int, int, DraftRecord, float], None]
 
 
 def load_labelled_sample(path: Path) -> list[LabelledSample]:
@@ -388,6 +389,7 @@ def run_evaluation(
     drafter_fn: DrafterFn | None = None,
     mode_label: str | None = None,
     model_name: str | None = None,
+    progress_callback: EvalProgressFn | None = None,
 ) -> dict[str, object]:
     """Execute evaluation on labelled_sample.jsonl and write markdown report."""
     if runs < 1:
@@ -426,9 +428,9 @@ def run_evaluation(
     wall_start = time.perf_counter()
 
     try:
-        for _ in range(runs):
+        for run_idx in range(1, runs + 1):
             run_preds: list[DraftRecord] = []
-            for sample in samples:
+            for sample_idx, sample in enumerate(samples, start=1):
                 t0 = time.perf_counter()
                 pred = drafter_fn(sample)
                 dt_ms = (time.perf_counter() - t0) * 1000.0
@@ -436,6 +438,8 @@ def run_evaluation(
                 if pred.drafted_by == "offline_fallback":
                     fallback_count += 1
                 run_preds.append(pred)
+                if progress_callback is not None:
+                    progress_callback(run_idx, runs, sample_idx, len(samples), pred, dt_ms)
             runs_predictions.append(run_preds)
     finally:
         if http_client is not None:
@@ -508,13 +512,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    counts = {"llm": 0, "fallback": 0}
+    progress_cb: EvalProgressFn | None = None
+    if not args.offline:
+        print(
+            f"Starting LLM evaluation on {args.input / 'labelled_sample.jsonl'} "
+            f"({args.runs} runs)...",
+            file=sys.stderr,
+            flush=True,
+        )
+
+        def _on_progress(
+            run_idx: int,
+            total_runs: int,
+            sample_idx: int,
+            total_samples: int,
+            pred: DraftRecord,
+            dt_ms: float,
+        ) -> None:
+            if pred.drafted_by == "offline_fallback":
+                counts["fallback"] += 1
+            else:
+                counts["llm"] += 1
+            if sample_idx == 1 or sample_idx == total_samples or sample_idx % 5 == 0:
+                print(
+                    f"  [Run {run_idx}/{total_runs} · {sample_idx}/{total_samples}] "
+                    f"(llm={counts['llm']}, fallback={counts['fallback']}, {dt_ms:.0f} ms)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+        progress_cb = _on_progress
+
     try:
         summary = run_evaluation(
             input_dir=args.input,
             output_path=args.output,
             offline=args.offline,
             runs=args.runs,
+            progress_callback=progress_cb,
         )
+    except KeyboardInterrupt:
+        print("\nInterrupted by user.", file=sys.stderr)
+        return 130
     except (FileNotFoundError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
