@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
 ### Added
+- Phase 4: Shared draft sanitization & evidence/injection guards (`src/brasswork/drafter/base.py`), deterministic offline drafter (`src/brasswork/drafter/offline.py`), end-to-end offline CLI pipeline (`src/brasswork/cli.py`), and tests (`tests/test_drafter_offline.py`, `tests/test_pipeline_e2e.py`).
 - Phase 3: Deterministic rule check engine (`area_open`, `age`, `induction`, `availability`) with IANA timezone/midnight conversion and `rule_checks.csv` output (`src/brasswork/rules.py`), plus unit/dataset tests (`tests/test_rules.py`).
 - Phase 2: Person identity normalization, re-application deduplication with `superseded.csv` output (`src/brasswork/dedupe.py`), and tests (`tests/test_dedupe.py`).
 - Phase 1: Pydantic schemas (`src/brasswork/models.py`), line-by-line JSONL ingestion & validation with `rejected.csv` output (`src/brasswork/ingest.py`), and unit/dataset tests (`tests/test_ingest.py`).
