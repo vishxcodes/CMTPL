@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Phase 5: OpenAI-compatible LLM configuration loader (`src/brasswork/config.py`) and PII-minimized, injection-hardened LLM drafter (`src/brasswork/drafter/llm.py`) wired into `src/brasswork/cli.py`, plus mocked unit tests (`tests/test_drafter_llm.py`).
+
 ## [0.1.0] - 2026-12-06
 
 ### Added
