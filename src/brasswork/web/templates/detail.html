@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block title %}{{ item.application_id }} — Brasswork Makerspace{% endblock %}
+
+{% block content %}
+<div class="detail-nav">
+  <a href="/" class="btn btn-secondary">&larr; Back to queue</a>
+  <div class="detail-nav-arrows">
+    {% if prev_id %}
+      <a href="/applications/{{ prev_id }}" class="btn btn-secondary">&larr; {{ prev_id }}</a>
+    {% endif %}
+    {% if next_id %}
+      <a href="/applications/{{ next_id }}" class="btn btn-secondary">{{ next_id }} &rarr;</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if saved %}
+<div class="alert alert-success">
+  Staff decision saved for <strong>{{ item.application_id }}</strong> and recorded in audit history.
+</div>
+{% endif %}
+
+{% if error_message %}
+<div class="alert alert-error">
+  <strong>Could not save decision:</strong> {{ error_message }}
+</div>
+{% endif %}
+
+<div class="detail-header">
+  <div>
+    <h1 class="mono">{{ item.application_id }}</h1>
+    {% if item.application %}
+    <p class="muted">
+      <strong>{{ item.application.applicant.name }}</strong>
+      · Submitted {{ item.application.submitted_at.strftime("%Y-%m-%d %H:%M %Z") }}
+      · Channel: <code>{{ item.application.channel }}</code>
+    </p>
+    {% endif %}
+  </div>
+  <div>
+    {% if current_decision %}
+      <span class="pill pill-lg pill-decision-{{ current_decision.decision }}">
+        Decision: {{ decision_labels[current_decision.decision] }}
+      </span>
+    {% else %}
+      <span class="pill pill-lg pill-undecided">Decision: Undecided</span>
+    {% endif %}
+  </div>
+</div>
+
+<div class="detail-grid">
+  <div class="detail-main">
+    <!-- 1. Model / Offline Draft (clearly labelled as non-authoritative draft) -->
+    <section class="card draft-card">
+      <div class="draft-banner">
+        <strong>DRAFT NOTE ({{ item.draft.drafted_by | upper }}{% if item.draft.model %} · {{ item.draft.model }}{% endif %})</strong>
+        — This is an unverified draft for staff convenience, NOT a decision. Always verify against the rule checks and original application.
+      </div>
+
+      <div class="draft-meta">
+        <div>
+          <strong>Needs Review:</strong>
+          {% if item.draft.needs_review %}
+            <span class="pill pill-warn">Yes</span>
+          {% else %}
+            <span class="pill pill-pass">No</span>
+          {% endif %}
+        </div>
+        <div class="tag-list">
+          <strong>Tags:</strong>
+          {% if item.draft.tags %}
+            {% for tag in item.draft.tags %}
+              <span class="pill pill-tag">{{ tag }}</span>
+            {% endfor %}
+          {% else %}
+            <span class="muted">None</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <h3>Draft Summary</h3>
+      <p>{{ item.draft.summary }}</p>
+
+      {% if item.draft.review_reasons %}
+      <h3>Review Flags</h3>
+      <ul class="bullet-list">
+        {% for reason in item.draft.review_reasons %}
+          <li>{{ reason }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if item.draft.suggested_areas %}
+      <h3>Suggested / Mentioned Areas (Draft)</h3>
+      <ul class="bullet-list">
+        {% for sa in item.draft.suggested_areas %}
+          <li><code>{{ sa.area_id }}</code>: {{ sa.reason }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if item.draft.evidence %}
+      <h3>Quoted Evidence</h3>
+      <ul class="evidence-list">
+        {% for ev in item.draft.evidence %}
+          <li><code>{{ ev.field }}</code>: &ldquo;{{ ev.quote }}&rdquo;</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      {% if item.draft.questions_for_staff %}
+      <h3>Questions for Staff</h3>
+      <ul class="bullet-list">
+        {% for q in item.draft.questions_for_staff %}
+          <li>{{ q }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <!-- 2. Deterministic Rule Checks -->
+    <section class="card">
+      <h2>Deterministic Rule Checks</h2>
+      <p class="muted small">Computed deterministically by code against <code>areas.json</code> (as of export date 2026-12-01).</p>
+      {% if item.rule_checks %}
+      <table class="rules-table">
+        <thead>
+          <tr>
+            <th>Area</th>
+            <th>Check</th>
+            <th>Result</th>
+            <th>Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rc in item.rule_checks %}
+          <tr>
+            <td>
+              <code>{{ rc.area_id }}</code>
+              {% if store.area_names.get(rc.area_id) %}
+                <span class="muted small">({{ store.area_names[rc.area_id] }})</span>
+              {% endif %}
+            </td>
+            <td><code>{{ rc.check }}</code></td>
+            <td><span class="pill pill-{{ rc.result }}">{{ rc.result | upper }}</span></td>
+            <td>{{ rc.detail }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No rule checks found.</p>
+      {% endif %}
+    </section>
+
+    <!-- 3. Original Application -->
+    <section class="card">
+      <h2>Original Application</h2>
+      {% if item.application %}
+      <div class="kv-grid">
+        <div>
+          <h3>Applicant</h3>
+          <dl class="kv">
+            <dt>Name</dt><dd>{{ item.application.applicant.name }}</dd>
+            <dt>Email</dt><dd>{{ item.application.applicant.email or "—" }}</dd>
+            <dt>Phone</dt><dd>{{ item.application.applicant.phone or "—" }}</dd>
+            <dt>Date of Birth</dt><dd>{{ item.application.applicant.date_of_birth or "—" }}</dd>
+            <dt>Stated Age</dt><dd>{{ item.application.applicant.stated_age if item.application.applicant.stated_age is not none else "—" }}</dd>
+          </dl>
+        </div>
+
+        <div>
+          <h3>Guardian &amp; Emergency Contact</h3>
+          <dl class="kv">
+            <dt>Guardian</dt>
+            <dd>
+              {% if item.application.guardian %}
+                {{ item.application.guardian.name }} ({{ item.application.guardian.relationship }}) —
+                {{ item.application.guardian.phone or item.application.guardian.email }}
+              {% else %}
+                None
+              {% endif %}
+            </dd>
+            <dt>Emergency Contact</dt>
+            <dd>
+              {% if item.application.emergency_contact %}
+                {{ item.application.emergency_contact.name }} ({{ item.application.emergency_contact.relationship }}) —
+                {{ item.application.emergency_contact.phone }}
+              {% else %}
+                None
+              {% endif %}
+            </dd>
+          </dl>
+        </div>
+
+        <div>
+          <h3>Requested Areas &amp; Inductions</h3>
+          <dl class="kv">
+            <dt>Requested Areas</dt>
+            <dd>
+              {% for aid in item.application.requested_areas %}
+                <span class="pill pill-neutral">{{ aid }}</span>
+              {% endfor %}
+            </dd>
+            <dt>Inductions on Record</dt>
+            <dd>
+              {% if item.application.inductions %}
+                {% for ind in item.application.inductions %}
+                  <div><code>{{ ind.induction }}</code> ({{ ind.completed_on }})</div>
+                {% endfor %}
+              {% else %}
+                None
+              {% endif %}
+            </dd>
+          </dl>
+        </div>
+
+        <div>
+          <h3>Availability</h3>
+          <dl class="kv">
+            <dt>Timezone</dt><dd>{{ item.application.availability.timezone or "Missing" }}</dd>
+            <dt>Windows</dt>
+            <dd>
+              {% if item.application.availability.windows %}
+                {% for w in item.application.availability.windows %}
+                  <div>{{ w.day }} {{ w.from_time }}–{{ w.to_time }}</div>
+                {% endfor %}
+              {% else %}
+                None
+              {% endif %}
+            </dd>
+            <dt>Notes</dt><dd>{{ item.application.availability.notes or "—" }}</dd>
+          </dl>
+        </div>
+      </div>
+
+      <h3>Experience (Raw Text)</h3>
+      <pre class="raw-text">{{ item.application.experience or "(empty)" }}</pre>
+
+      <h3>Project Idea (Raw Text)</h3>
+      <pre class="raw-text">{{ item.application.project_idea or "(empty)" }}</pre>
+      {% else %}
+      <p class="muted">Original application record not found in <code>applications.jsonl</code>.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Right Column: Staff Decision & Change History (strictly separate from draft) -->
+  <aside class="detail-sidebar">
+    <section class="card decision-card">
+      <h2>Staff Decision</h2>
+      <p class="muted small">Stored separately from the draft in <code>decisions.db</code> with full audit history.</p>
+
+      <form method="post" action="/applications/{{ item.application_id }}/decision" class="decision-form">
+        <fieldset class="radio-group">
+          <legend>Choose decision</legend>
+          {% for value, label in decision_choices %}
+          <label class="radio-option">
+            <input
+              type="radio"
+              name="decision"
+              value="{{ value }}"
+              {% if form_state.decision == value %}checked{% endif %}
+              required
+            >
+            <span>{{ label }}</span>
+          </label>
+          {% endfor %}
+        </fieldset>
+
+        <label class="form-field">
+          <span>Reason <span class="muted">(required when declining)</span></span>
+          <textarea name="reason" rows="3" placeholder="Required if declining; optional for induction/info">{{ form_state.reason }}</textarea>
+        </label>
+
+        <label class="form-field">
+          <span>Reviewer Notes <span class="muted">(optional)</span></span>
+          <textarea name="reviewer_notes" rows="3" placeholder="Internal notes, induction date/slot, follow-up details...">{{ form_state.reviewer_notes }}</textarea>
+        </label>
+
+        <button type="submit" class="btn btn-primary btn-block">Save Decision</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Decision History</h2>
+      {% if history %}
+      <ul class="history-list">
+        {% for entry in history %}
+        <li class="history-item">
+          <div class="history-head">
+            <span class="pill pill-decision-{{ entry.decision }}">{{ decision_labels[entry.decision] }}</span>
+            <span class="muted small">{{ entry.changed_at }}</span>
+          </div>
+          {% if entry.reason %}
+          <div class="small"><strong>Reason:</strong> {{ entry.reason }}</div>
+          {% endif %}
+          {% if entry.reviewer_notes %}
+          <div class="small muted"><strong>Notes:</strong> {{ entry.reviewer_notes }}</div>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">No decisions recorded yet for this application.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
